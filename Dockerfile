@@ -43,8 +43,8 @@ ARG NGINX_RTMP_VERSION=1.2.1
 # actually arrives. Verified present in 7.0 through 8.1, absent from 9.0 onward.
 # Version numbers here are release names, matching FFMPEG_VERSION and the
 # ffmpeg.org tarball; the corresponding git tags carry an "n" prefix (n8.1).
-ARG FFMPEG_VERSION=7.1
-ARG FFMPEG_SHA256=40973d44970dbc83ef302b0609f2e74982be2d85916dd2ee7472d30678a7abe6
+ARG FFMPEG_VERSION=7.1.6
+ARG FFMPEG_SHA256=d1406dea139dba8b99409d78222272fe25fe30cc5dad7e11c70874f45e4ed17f
 
 ARG PREFIX=/opt/ffmpeg
 ARG LD_LIBRARY_PATH=/opt/ffmpeg/lib
@@ -94,7 +94,7 @@ RUN apk add --update \
 # /archive/refs/tags/ tarballs are generated on demand and their bytes (hence
 # hash) have changed before, so a pin is only meaningful against the release
 # tarball, not the archive URL. This hash is the one FFmpeg's release signing
-# key (FCF9 86EA 15E6 E293 A564 4F10 B432 2F04 D676 58D8) signs for 7.1; a
+# key (FCF9 86EA 15E6 E293 A564 4F10 B432 2F04 D676 58D8) signs for 7.1.6; a
 # mismatch aborts the build rather than compiling unexpected source.
 #
 # ffmpeg.org drops the odd connection: on 2026-10-26 one of two parallel CI
