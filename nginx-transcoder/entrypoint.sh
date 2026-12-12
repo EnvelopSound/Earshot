@@ -20,6 +20,32 @@ case "$DASH_NAME" in
 esac
 export DASH_NAME
 
+# The manifest's suggestedPresentationDelay, in whole seconds: how far behind
+# the live edge a DASH player is asked to play. ffmpeg's DASH muxer writes the
+# last segment's duration there unless told otherwise, which puts a player at
+# the very edge, where it gap-jumps into segments that are not written yet.
+# 30 s is what this image has always published (it was a build-time floor,
+# DASH_SPD_FLOOR, patched into the muxer up to FFmpeg 7.1; FFmpeg 9.1 has the
+# -suggested_presentation_delay option, so it is a run-time setting now).
+# 0 gives ffmpeg's own value, the segment duration. Validated and exported
+# here, before the envsubst calls below, for the same reason as DASH_NAME:
+# the exec line in both transcoder configs reads it through envsubst.
+DASH_SPD="${DASH_SPD:-30}"
+case "$DASH_SPD" in
+    ''|*[!0-9]*)
+        echo "[earshot] DASH_SPD must be a whole number of seconds, 0 or more (got: $DASH_SPD)" >&2
+        exit 1 ;;
+esac
+# ffmpeg takes at most 2147483647 seconds here, and a larger value would make
+# every transcoder start fail with no manifest. Leading zeros are dropped first
+# so the length check counts only significant digits.
+DASH_SPD="${DASH_SPD#"${DASH_SPD%%[!0]*}"}"; DASH_SPD="${DASH_SPD:-0}"
+if [ "${#DASH_SPD}" -gt 10 ] || [ "$DASH_SPD" -gt 2147483647 ]; then
+    echo "[earshot] DASH_SPD must be at most 2147483647 seconds (got: $DASH_SPD)" >&2
+    exit 1
+fi
+export DASH_SPD
+
 if [ "$SSL_ENABLED" = true ] ; then
 
 	if [ "$DOMAIN" = "" ]; then
