@@ -5,7 +5,7 @@
 # these are what will be served by nginx
 # use alias build to be easier to refer this container elsewhere
 # e.g inside nginx container
-FROM node:24-alpine3.24
+FROM node:24-alpine3.25
 # set working directory
 # this is the working folder in the container
 # from which the app will be running from
