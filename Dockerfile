@@ -123,8 +123,8 @@ ARG ENABLE_NONFREE=1
 # --disable-autodetect: configure otherwise links every library it happens to
 # find in the build stage (on Alpine 3.25 that pulled in libxcb and libbz2,
 # which the release stage does not install, and ffmpeg failed to start). The
-# libraries are named instead, the same set the 7.1 image linked: zlib, x264,
-# libopus, libvpx.
+# libraries are named instead: zlib, x264, libopus, libvpx (configure still
+# enables musl's iconv, which needs no package).
 # Compile ffmpeg.
 RUN cd /tmp/ffmpeg-${FFMPEG_VERSION} && \
    ./configure \
