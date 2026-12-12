@@ -29,22 +29,29 @@ RUN yarn build
 
 ##############################
 # Build the NGINX-build image.
-FROM alpine:3.11
-ARG NGINX_VERSION=1.15.1
-ARG NGINX_RTMP_VERSION=1.2.1
+FROM alpine:3.25
+ARG NGINX_VERSION=1.30.9
+ARG NGINX_SHA256=ac9d2bdee6da1f98e12eedf25775048dab2ca2253a4979f54f0402eaaf414039
+ARG NGINX_RTMP_VERSION=1.2.2
+ARG NGINX_RTMP_SHA256=07f19b7bffec5e357bb8820c63e5281debd45f5a2e6d46b1636d9202c3e09d78
 
-# Do not bump past 8.1 without re-checking 16-channel AAC encoding. Release 9.0
-# removed AV_CHANNEL_LAYOUT_HEXADECAGONAL from aac_pce_configs[] in
-# libavcodec/aacenc.c (commit c92c6cbf19), and with it the only PCE config able
-# to encode any layout above 8 channels. The RTMP contribution leg carries 16-ch
-# AAC with a PCE from OBS Music Edition, so on 9.0 that leg dies at encoder init
-# with "Unsupported channel layout". Note this is a RUNTIME failure, not a build
-# failure: the image still builds clean and only breaks when a 16-channel stream
-# actually arrives. Verified present in 7.0 through 8.1, absent from 9.0 onward.
+# 16-channel AAC needs a PCE configuration in libavcodec/aacenc.c's
+# aac_pce_configs[]. Releases 7.0 to 8.1 carry one for the HEXADECAGONAL
+# layout; 9.0 removed it (commit c92c6cbf19), so on 9.0 a 16-channel AAC encode
+# fails at encoder init with "Unsupported channel layout", at run time, from an
+# image that builds clean. 9.1 is the first release with ambisonic PCE
+# configurations for 4, 9 and 16 channels (FFmpeg#24218): a 16-channel encode
+# works only when the input is tagged "ambisonic 3", and hexadecagonal is
+# refused. Decoding is unaffected: 9.1 reads the hexadecagonal PCE that OBS
+# Music Edition and older encoders send, channel order intact (measured
+# 2026-12-12, in this image on arm64 and amd64). So the scripts that ENCODE
+# 16-channel AAC inside this image retag first (channelmap ... channel_layout
+# ambisonic 3), and never use -ac 16, which means the 9.1.6 layout (with an
+# LFE) on 9.1. Do not move to a release without re-checking both directions.
 # Version numbers here are release names, matching FFMPEG_VERSION and the
-# ffmpeg.org tarball; the corresponding git tags carry an "n" prefix (n8.1).
-ARG FFMPEG_VERSION=7.1.6
-ARG FFMPEG_SHA256=d1406dea139dba8b99409d78222272fe25fe30cc5dad7e11c70874f45e4ed17f
+# ffmpeg.org tarball; the corresponding git tags carry an "n" prefix (n9.1).
+ARG FFMPEG_VERSION=9.1
+ARG FFMPEG_SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
 
 ARG PREFIX=/opt/ffmpeg
 ARG LD_LIBRARY_PATH=/opt/ffmpeg/lib
@@ -75,7 +82,7 @@ RUN apk add --update \
   xz \
   x264-dev \
   x265-dev \
-  yasm \
+  nasm \
   ca-certificates \
   curl \
   libc-dev \
@@ -83,8 +90,8 @@ RUN apk add --update \
   linux-headers \
   make \
   musl-dev \
-  pcre \
-  pcre-dev \
+  pcre2 \
+  pcre2-dev \
   zlib-dev \
   inotify-tools \
   certbot
@@ -94,7 +101,7 @@ RUN apk add --update \
 # /archive/refs/tags/ tarballs are generated on demand and their bytes (hence
 # hash) have changed before, so a pin is only meaningful against the release
 # tarball, not the archive URL. This hash is the one FFmpeg's release signing
-# key (FCF9 86EA 15E6 E293 A564 4F10 B432 2F04 D676 58D8) signs for 7.1.6; a
+# key (FCF9 86EA 15E6 E293 A564 4F10 B432 2F04 D676 58D8) signs for 9.1; a
 # mismatch aborts the build rather than compiling unexpected source.
 #
 # ffmpeg.org drops the odd connection: on 2026-10-26 one of two parallel CI
@@ -108,25 +115,16 @@ RUN cd /tmp/ && \
   echo "${FFMPEG_SHA256}  ffmpeg-${FFMPEG_VERSION}.tar.xz" | sha256sum -c - && \
   xz -dc ffmpeg-${FFMPEG_VERSION}.tar.xz | tar -xf - && rm ffmpeg-${FFMPEG_VERSION}.tar.xz
 
-# ffmpeg's DASH muxer hardcodes suggestedPresentationDelay to the last
-# segment duration, so a player joining live starts right at the edge and
-# can gap-jump into a segment that has not finished writing yet. No muxer
-# flag controls SPD directly (-target_latency is force-zeroed outside
-# LL-DASH mode, which WebM segments cannot use), so this floors it at the
-# source instead.
-ARG DASH_SPD_FLOOR=30
-RUN cd /tmp/ffmpeg-${FFMPEG_VERSION} && \
-  case "${DASH_SPD_FLOOR}" in (""|*[!0-9]*) echo "DASH_SPD_FLOOR must be a non-negative integer" >&2; exit 1;; esac && \
-  test "$(grep -c 'suggestedPresentationDelay=' libavformat/dashenc.c)" = "1" && \
-  grep -F 'suggestedPresentationDelay=' libavformat/dashenc.c | grep -F 'c->last_duration / AV_TIME_BASE' && \
-  sed -i "/suggestedPresentationDelay=/s|c->last_duration / AV_TIME_BASE|FFMAX(c->last_duration / AV_TIME_BASE, ${DASH_SPD_FLOOR})|" libavformat/dashenc.c && \
-  grep -F 'suggestedPresentationDelay=' libavformat/dashenc.c | grep -F "FFMAX(c->last_duration / AV_TIME_BASE, ${DASH_SPD_FLOOR})"
-
 # --enable-nonfree gates GPL-incompatible libraries (e.g. libfdk_aac); this
 # build links none of them, so the flag is a no-op that only marks the binary
 # non-redistributable. Default on (behaviour unchanged); build with
 # --build-arg ENABLE_NONFREE=0 for a redistributable image.
 ARG ENABLE_NONFREE=1
+# --disable-autodetect: configure otherwise links every library it happens to
+# find in the build stage (on Alpine 3.25 that pulled in libxcb and libbz2,
+# which the release stage does not install, and ffmpeg failed to start). The
+# libraries are named instead, the same set the 7.1 image linked: zlib, x264,
+# libopus, libvpx.
 # Compile ffmpeg.
 RUN cd /tmp/ffmpeg-${FFMPEG_VERSION} && \
    ./configure \
@@ -134,6 +132,8 @@ RUN cd /tmp/ffmpeg-${FFMPEG_VERSION} && \
    --enable-gpl \
    $( [ "${ENABLE_NONFREE}" = "1" ] && printf '%s' '--enable-nonfree' ) \
    --enable-small \
+   --disable-autodetect \
+   --enable-zlib \
    --enable-libx264 \
    --enable-libopus \
    --enable-libvpx \
@@ -148,15 +148,28 @@ RUN cd /tmp/ffmpeg-${FFMPEG_VERSION} && \
 
 #COPY /tmp/ffmpeg-${FFMPEG_VERSION}/build/ffmpeg /usr/local/bin/
 
+# nginx and the RTMP module are pinned by SHA-256 like FFmpeg, and fetched with
+# curl for the same retry reason. nginx 1.30.9 is the stable release; its
+# tarball is signed by nginx.org (Roman Arutyunyan, 4338 7825 DDB1 BB97 EC36
+# BA5D 007C 8D7C 15D8 7369), the signature checked against the key from
+# nginx.org/keys when the pin was taken. The RTMP module has no signed release,
+# so its pin is the v1.2.2 archive, whose SHA-512 is the one Alpine 3.25's own
+# nginx package builds the module from. GitHub generates archive tarballs on
+# demand (see the FFmpeg comment above): if this hash ever stops matching while
+# the tag is unchanged, clone the tag and check the commit instead of loosening
+# the pin. Both build with no compiler warning under Alpine 3.25's gcc 15
+# (measured 2026-12-12), so nginx's own -Werror stays in force.
 # Get nginx source.
 RUN cd /tmp && \
-  wget https://nginx.org/download/nginx-${NGINX_VERSION}.tar.gz && \
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 15 -o nginx-${NGINX_VERSION}.tar.gz https://nginx.org/download/nginx-${NGINX_VERSION}.tar.gz && \
+  echo "${NGINX_SHA256}  nginx-${NGINX_VERSION}.tar.gz" | sha256sum -c - && \
   tar zxf nginx-${NGINX_VERSION}.tar.gz && \
   rm nginx-${NGINX_VERSION}.tar.gz
 
 # Get nginx-rtmp module.
 RUN cd /tmp && \
-  wget https://github.com/arut/nginx-rtmp-module/archive/v${NGINX_RTMP_VERSION}.tar.gz && \
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 15 -o v${NGINX_RTMP_VERSION}.tar.gz https://github.com/arut/nginx-rtmp-module/archive/v${NGINX_RTMP_VERSION}.tar.gz && \
+  echo "${NGINX_RTMP_SHA256}  v${NGINX_RTMP_VERSION}.tar.gz" | sha256sum -c - && \
   tar zxf v${NGINX_RTMP_VERSION}.tar.gz && rm v${NGINX_RTMP_VERSION}.tar.gz
 
 # Compile nginx with nginx-rtmp module.
@@ -174,7 +187,7 @@ RUN cd /tmp/nginx-${NGINX_VERSION} && \
 
 ##########################
 # Build the release image.
-FROM alpine:3.11
+FROM alpine:3.25
 LABEL MAINTAINER Alfred Gutierrez <alf.g.jr@gmail.com>
 
 # Set default ports.
@@ -186,7 +199,7 @@ RUN apk add --update \
   ca-certificates \
   gettext \
   openssl \
-  pcre \
+  pcre2 \
   lame \
   libogg \
   curl \
@@ -216,21 +229,18 @@ ADD nginx-transcoder/static /www/static
 # Cleanup.
 RUN rm -rf /var/cache/* /tmp/*
 
-# Copy special FFMPEG build for alpine
-# Uses pkviet's pce2 fork which supports PCE headers in RTMP
-# This is required to properly decode 16.0 RTMP from OBS-ME
-#
-# https://github.com/pkviet/FFmpeg
-
 COPY --from=0 /app/build /www/webtools
 
 EXPOSE 1935
 EXPOSE 8000
 
-# Add the nginx user since we don't want to run as root
+# Add the nginx user since we don't want to run as root. The uid stays 82, as
+# before. The group is a system group with whatever id addgroup picks: Alpine
+# 3.25's base layout already has gid 82 (www-data), and nothing here depends on
+# the group id (the DASH tree is world-writable, the transcoder log 666).
 RUN set -x ; \
-    addgroup -g 82 nginx ; \
-    adduser -u 82 -D -h /home/nginx -s /bin/sh -G nginx nginx && exit 0 ; exit 1
+    addgroup -S nginx && \
+    adduser -u 82 -D -h /home/nginx -s /bin/sh -G nginx nginx
 
 COPY nginx-transcoder/entrypoint.sh nginx-letsencrypt
 COPY nginx-transcoder/certbot.sh certbot.sh
