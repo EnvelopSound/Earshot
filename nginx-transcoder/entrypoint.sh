@@ -36,6 +36,14 @@ case "$DASH_SPD" in
         echo "[earshot] DASH_SPD must be a whole number of seconds, 0 or more (got: $DASH_SPD)" >&2
         exit 1 ;;
 esac
+# ffmpeg takes at most 2147483647 seconds here, and a larger value would make
+# every transcoder start fail with no manifest. Leading zeros are dropped first
+# so the length check counts only significant digits.
+DASH_SPD="${DASH_SPD#"${DASH_SPD%%[!0]*}"}"; DASH_SPD="${DASH_SPD:-0}"
+if [ "${#DASH_SPD}" -gt 10 ] || [ "$DASH_SPD" -gt 2147483647 ]; then
+    echo "[earshot] DASH_SPD must be at most 2147483647 seconds (got: $DASH_SPD)" >&2
+    exit 1
+fi
 export DASH_SPD
 
 if [ "$SSL_ENABLED" = true ] ; then
