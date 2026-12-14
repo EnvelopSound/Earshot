@@ -43,11 +43,13 @@ sleep 3
 # The same short publish is sent twice and only the token differs: with the right one it must go
 # through, with a wrong one nginx-rtmp must refuse it. ffmpeg's log tells the cases apart: a refused
 # publish gets as far as "Sending publish command" and then loses the connection without
-# "UnPublishing stream"; a transport failure never reaches the publish command; a timeout exits 124.
+# "UnPublishing stream"; a transport failure never reaches the publish command. The timeout sends
+# SIGKILL, which ffmpeg cannot catch: BusyBox's timeout (this image) returns the command's own status,
+# and a caught SIGTERM would let a stalled publish exit like a refused one. A kill exits 137.
 # (A manifest check would prove nothing: /dash serves every <name>.mpd from the one output manifest.)
 publish_check() {
   set +e
-  timeout 30 ffmpeg -nostdin -loglevel debug -f lavfi -i "testsrc2=size=320x180:rate=25" -t 8 -c:v libx264 -g 25 -f flv "rtmp://nginx-rtmp:1935/live/stream1?token=$1" > /tmp/publish.log 2>&1
+  timeout -s KILL 30 ffmpeg -nostdin -loglevel debug -f lavfi -i "testsrc2=size=320x180:rate=25" -t 8 -c:v libx264 -g 25 -f flv "rtmp://nginx-rtmp:1935/live/stream1?token=$1" > /tmp/publish.log 2>&1
   publish_status=$?
   set -e
 }
@@ -67,8 +69,8 @@ if [[ "$publish_status" -eq 0 ]] || grep -q "UnPublishing stream" /tmp/publish.l
   echo "Fake auth test was not successful: the publish with a wrong token was accepted. Exiting"
   exit 1
 fi
-if [[ "$publish_status" -eq 124 ]] || ! grep -q "Sending publish command" /tmp/publish.log; then
-  echo "Fake auth test was inconclusive: the publish failed (exit $publish_status) before nginx-rtmp could answer it. Exiting"
+if [[ "$publish_status" -eq 124 || "$publish_status" -ge 128 ]] || ! grep -q "Sending publish command" /tmp/publish.log; then
+  echo "Fake auth test was inconclusive: the publish failed or timed out (exit $publish_status) before nginx-rtmp answered it. Exiting"
   show_log
   exit 1
 fi
