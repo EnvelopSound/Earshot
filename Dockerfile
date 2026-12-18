@@ -195,7 +195,10 @@ ENV HTTP_PORT 80
 ENV HTTPS_PORT 443
 ENV RTMP_PORT 1935
 
-RUN apk add --update \
+# apk add installs what is missing but never upgrades what the base image
+# already carries (busybox, musl, ssl_client among them), so a fix Alpine
+# publishes for those reaches the image only through the upgrade.
+RUN apk upgrade --update && apk add \
   ca-certificates \
   gettext \
   openssl \
