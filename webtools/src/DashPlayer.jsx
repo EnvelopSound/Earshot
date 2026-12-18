@@ -24,12 +24,17 @@ const BUFFER_TIME_AT_TOP_QUALITY = 20;
 // TODO: fix, but probably is an rtmp-nginx issue
 const MANIFEST_LOAD_RETRY_INTERVAL = 50000;
 
+// dash.js 4 settings: the delay and buffer options sit in groups of their own,
+// and low-latency mode follows the manifest instead of a switch
 const DEFAULT_CLIENT_SETTINGS = {
   streaming: {
-    useSuggestedPresentationDelay: false,
-    lowLatencyEnabled: false,
-    stableBufferTime: STABLE_BUFFER_TIME,
-    bufferTimeAtTopQualityLongForm: BUFFER_TIME_AT_TOP_QUALITY,
+    delay: {
+      useSuggestedPresentationDelay: false,
+    },
+    buffer: {
+      stableBufferTime: STABLE_BUFFER_TIME,
+      bufferTimeAtTopQualityLongForm: BUFFER_TIME_AT_TOP_QUALITY,
+    },
     retryIntervals: {
       MPD: MANIFEST_LOAD_RETRY_INTERVAL,
     },
