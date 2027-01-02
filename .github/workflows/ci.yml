@@ -37,6 +37,9 @@ jobs:
       - name: Build and Test
         run: docker compose up --exit-code-from rtmp-tester
 
+      - name: No publish token in the logs
+        run: ./tester/check-logs.sh
+
       # The transcoder's ffmpeg writes its stderr to a file inside the
       # container, so a failed run says only that the manifest is missing and
       # never why. Surface it when the job fails.
