@@ -37,6 +37,19 @@ jobs:
       - name: Build and Test
         run: docker compose up --exit-code-from rtmp-tester
 
+      # The tester publishes with the token "thisWillFail". Neither the
+      # container log nor nginx-rtmp's own access log may show it.
+      - name: No publish token in the logs
+        run: |
+          cid=$(docker compose ps -aq nginx-rtmp)
+          docker logs "$cid" > container.log 2>&1
+          docker cp "$cid":/usr/local/nginx/logs/access.log - 2>/dev/null | tar -xO > rtmp-access.log 2>/dev/null || true
+          grep -q 'GET /route_to_auth' container.log || { echo "No publish callback in the container log: nothing was tested"; exit 1; }
+          if grep -n 'thisWillFail' container.log rtmp-access.log; then
+            echo "A publish token reached the logs"
+            exit 1
+          fi
+
       # The transcoder's ffmpeg writes its stderr to a file inside the
       # container, so a failed run says only that the manifest is missing and
       # never why. Surface it when the job fails.
