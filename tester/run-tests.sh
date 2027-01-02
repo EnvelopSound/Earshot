@@ -40,6 +40,19 @@ kill "$publisher"
 wait "$publisher" 2>/dev/null || true
 sleep 3
 
+# The transcoder must end with its publisher and leave a static manifest. A dynamic one tells players
+# that more segments are coming.
+echo "Testing the end of the stream"
+for _ in $(seq 10); do
+  manifest=$(curl --fail --silent http://nginx-rtmp:80/dash/stream1.mpd)
+  if [[ "$manifest" == *'type="static"'* ]]; then break; fi
+  sleep 1
+done
+if [[ "$manifest" != *'type="static"'* ]]; then
+  echo "The manifest is still not static 10 s after the publisher stopped. Exiting"
+  exit 1
+fi
+
 # The same short publish is sent twice and only the token differs: with the right one it must go
 # through, with a wrong one nginx-rtmp must refuse it. ffmpeg's log tells the cases apart: a refused
 # publish gets as far as "Sending publish command" and then loses the connection without
