@@ -77,6 +77,10 @@ class DashPlayer extends React.Component {
     }
   }
 
+  componentWillUnmount() {
+    clearInterval(this.infoTimer);
+  }
+
   getCurrentSettings() {
     const { location } = this.props;
     const params = new URLSearchParams(location.search);
@@ -86,10 +90,8 @@ class DashPlayer extends React.Component {
     return settings;
   }
 
-  setupStreamInfo() {
-    const { dashPlayer } = this.state;
-
-    setInterval(() => {
+  setupStreamInfo(dashPlayer) {
+    this.infoTimer = setInterval(() => {
       const activeStream = dashPlayer.getActiveStream();
       if (!activeStream) {
         return;
@@ -132,7 +134,6 @@ class DashPlayer extends React.Component {
 
   load(url) {
     let { dashPlayer } = this.state;
-    const { isLoading } = this.state;
     if (dashPlayer) {
       // if stream is being updated, just update the URL
       dashPlayer.attachSource(url);
@@ -156,9 +157,6 @@ class DashPlayer extends React.Component {
         audioAdaptationSet.Representation_asArray[0].AudioChannelConfiguration
           .value
       );
-      if (isLoading) {
-        this.setupStreamInfo();
-      }
       this.setState({
         availabilityStartTime: data.availabilityStartTime,
         dashProfiles: data.profiles,
@@ -186,6 +184,7 @@ class DashPlayer extends React.Component {
       });
     });
 
+    this.setupStreamInfo(dashPlayer);
     this.setState({
       dashPlayer,
     });
@@ -201,12 +200,11 @@ class DashPlayer extends React.Component {
 
   renderVideoBox() {
     const { isLoading, videoAdaptationSets } = this.state;
-    const isAudioOnly = !isLoading && !videoAdaptationSets.length;
-
-    if (isLoading) {
+    // no sets yet: still loading, or an error came before the first manifest
+    if (isLoading || !videoAdaptationSets) {
       return DashPlayer.renderHiddenVideoElementDiv();
     }
-    if (isAudioOnly) {
+    if (!videoAdaptationSets.length) {
       return (
         <div className="VideoBox InfoBox">
           <div className="AudioOnlyBox">Audio-only Stream</div>
@@ -218,9 +216,7 @@ class DashPlayer extends React.Component {
     return (
       <div className="VideoBox InfoBox">
         <Video />
-        {videoAdaptationSets && (
-          <VideoInfo videoAdaptationSets={videoAdaptationSets} />
-        )}
+        <VideoInfo videoAdaptationSets={videoAdaptationSets} />
         {this.renderDashSettings()}
       </div>
     );
